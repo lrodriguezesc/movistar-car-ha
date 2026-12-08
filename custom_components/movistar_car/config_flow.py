@@ -1,7 +1,8 @@
 import logging
+from collections.abc import Mapping
+from typing import Any
 
 import voluptuous as vol
-
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
@@ -10,23 +11,29 @@ from homeassistant.config_entries import (
 )
 from homeassistant.const import CONF_PASSWORD, CONF_SCAN_INTERVAL, CONF_USERNAME
 from homeassistant.core import callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .api import MovistarCarAPI, MovistarCarAuthError, MovistarCarConnectionError
+from .api import (
+    MovistarCarAPI,
+    MovistarCarAuthError,
+    MovistarCarConnectionError,
+    find_service,
+)
 from .const import (
     CONF_DEVICE_ID,
     CONF_ENTERPRISE_KEY,
     CONF_SERVICE_ID,
+    CONF_TANK_CAPACITY,
     CONF_TOKEN,
     CONF_VEHICLE_INDEX,
     CONF_VEHICLE_NAME,
     DEFAULT_ENTERPRISE_KEY,
-    CONF_TANK_CAPACITY,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_TANK_CAPACITY,
-    MAX_TANK_CAPACITY,
-    MIN_TANK_CAPACITY,
     DOMAIN,
+    MAX_TANK_CAPACITY,
     MIN_SCAN_INTERVAL,
+    MIN_TANK_CAPACITY,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -57,16 +64,25 @@ STEP_SETUP_DATA_SCHEMA = STEP_USER_DATA_SCHEMA.extend(
 
 class MovistarCarConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
+    MINOR_VERSION = 2
 
     def __init__(self) -> None:
-        self._api: MovistarCarAPI | None = None
+        self._session_data: dict = {}
         self._devices: list[dict] = []
-        self._location_data: list[dict] = []
         self._username: str = ""
         self._password: str = ""
         self._enterprise_key: str = ""
         self._token: str = ""
         self._options: dict = {}
+
+    async def _async_login(self, user_input: dict) -> tuple[MovistarCarAPI, dict]:
+        api = MovistarCarAPI(
+            async_get_clientsession(self.hass),
+            user_input[CONF_USERNAME],
+            user_input[CONF_PASSWORD],
+            user_input.get(CONF_ENTERPRISE_KEY, DEFAULT_ENTERPRISE_KEY),
+        )
+        return api, await api.login()
 
     async def async_step_user(
         self, user_input: dict | None = None
@@ -79,7 +95,6 @@ class MovistarCarConfigFlow(ConfigFlow, domain=DOMAIN):
             self._enterprise_key = user_input.get(
                 CONF_ENTERPRISE_KEY, DEFAULT_ENTERPRISE_KEY
             )
-
             self._options = {
                 CONF_SCAN_INTERVAL: user_input.get(
                     CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
@@ -89,14 +104,8 @@ class MovistarCarConfigFlow(ConfigFlow, domain=DOMAIN):
                 ),
             }
 
-            self._api = MovistarCarAPI(
-                self._username, self._password, self._enterprise_key
-            )
-
             try:
-                session_data = await self.hass.async_add_executor_job(
-                    self._api.login
-                )
+                api, self._session_data = await self._async_login(user_input)
             except MovistarCarAuthError:
                 errors["base"] = "invalid_auth"
             except MovistarCarConnectionError:
@@ -105,25 +114,14 @@ class MovistarCarConfigFlow(ConfigFlow, domain=DOMAIN):
                 _LOGGER.exception("Unexpected error during login")
                 errors["base"] = "unknown"
             else:
-                self._token = self._api.token
-                self._devices = session_data.get("Devices", [])
+                self._token = api.token
+                self._devices = self._session_data.get("Devices") or []
 
                 if not self._devices:
                     errors["base"] = "no_devices"
+                elif len(self._devices) == 1:
+                    return await self._create_entry(0)
                 else:
-                    # Fetch location data to get ServiceIds
-                    try:
-                        for i in range(len(self._devices)):
-                            loc = await self.hass.async_add_executor_job(
-                                self._api.get_location, i
-                            )
-                            self._location_data.append(loc)
-                    except Exception:
-                        _LOGGER.warning("Could not fetch location data")
-
-                    if len(self._devices) == 1:
-                        return await self._create_entry(0)
-
                     return await self.async_step_select_vehicle()
 
         return self.async_show_form(
@@ -141,7 +139,7 @@ class MovistarCarConfigFlow(ConfigFlow, domain=DOMAIN):
 
         vehicle_options = {}
         for i, device in enumerate(self._devices):
-            name = device.get("WiFiStatus", {}).get("SSID", f"Vehicle {i + 1}")
+            name = (device.get("WiFiStatus") or {}).get("SSID") or f"Vehicle {i + 1}"
             serial = device.get("Serial", "")
             label = f"{name} ({serial})" if serial else name
             vehicle_options[str(i)] = label
@@ -159,19 +157,13 @@ class MovistarCarConfigFlow(ConfigFlow, domain=DOMAIN):
         device = self._devices[vehicle_index]
         device_id = device.get("Id", 0)
         serial = device.get("Serial", "")
-        vehicle_name = device.get("WiFiStatus", {}).get(
-            "SSID", f"Vehicle {vehicle_index + 1}"
-        )
+        vehicle_name = (device.get("WiFiStatus") or {}).get(
+            "SSID"
+        ) or f"Vehicle {vehicle_index + 1}"
+        # The service links the device to the car. It is in the login reply.
+        service_id = find_service(self._session_data, device_id, None).get("Id", 0)
 
-        # Get ServiceId from location data
-        service_id = 0
-        if vehicle_index < len(self._location_data):
-            status_list = self._location_data[vehicle_index].get("Status", [])
-            if status_list:
-                service_id = status_list[0].get("ServiceId", 0)
-
-        unique_id = f"{self._username}_{device_id}"
-        await self.async_set_unique_id(unique_id)
+        await self.async_set_unique_id(str(device_id))
         self._abort_if_unique_id_configured()
 
         return self.async_create_entry(
@@ -191,7 +183,7 @@ class MovistarCarConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_reauth(
-        self, entry_data: dict
+        self, entry_data: Mapping[str, Any]
     ) -> ConfigFlowResult:
         return await self.async_step_reauth_confirm()
 
@@ -199,45 +191,42 @@ class MovistarCarConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict | None = None
     ) -> ConfigFlowResult:
         errors = {}
+        entry = self._get_reauth_entry()
 
         if user_input is not None:
-            api = MovistarCarAPI(
-                user_input[CONF_USERNAME],
-                user_input[CONF_PASSWORD],
-                user_input.get(CONF_ENTERPRISE_KEY, DEFAULT_ENTERPRISE_KEY),
-            )
             try:
-                await self.hass.async_add_executor_job(api.login)
+                api, session_data = await self._async_login(user_input)
             except MovistarCarAuthError:
                 errors["base"] = "invalid_auth"
             except MovistarCarConnectionError:
                 errors["base"] = "cannot_connect"
             except Exception:
+                _LOGGER.exception("Unexpected error during reauth")
                 errors["base"] = "unknown"
             else:
-                entry = self.hass.config_entries.async_get_entry(
-                    self.context["entry_id"]
-                )
-                if entry:
-                    new_data = {
-                        **entry.data,
+                device_ids = {d.get("Id") for d in session_data.get("Devices") or []}
+                if entry.data.get(CONF_DEVICE_ID) not in device_ids:
+                    # A different account: it does not have this car.
+                    return self.async_abort(reason="wrong_account")
+
+                return self.async_update_reload_and_abort(
+                    entry,
+                    data_updates={
                         CONF_USERNAME: user_input[CONF_USERNAME],
                         CONF_PASSWORD: user_input[CONF_PASSWORD],
+                        CONF_ENTERPRISE_KEY: user_input.get(
+                            CONF_ENTERPRISE_KEY, DEFAULT_ENTERPRISE_KEY
+                        ),
                         CONF_TOKEN: api.token,
-                    }
-                    if CONF_ENTERPRISE_KEY in user_input:
-                        new_data[CONF_ENTERPRISE_KEY] = user_input[
-                            CONF_ENTERPRISE_KEY
-                        ]
-                    self.hass.config_entries.async_update_entry(
-                        entry, data=new_data
-                    )
-                    await self.hass.config_entries.async_reload(entry.entry_id)
-                    return self.async_abort(reason="reauth_successful")
+                    },
+                )
 
         return self.async_show_form(
             step_id="reauth_confirm",
-            data_schema=STEP_USER_DATA_SCHEMA,
+            data_schema=self.add_suggested_values_to_schema(
+                STEP_USER_DATA_SCHEMA,
+                {CONF_USERNAME: entry.data.get(CONF_USERNAME)},
+            ),
             errors=errors,
         )
 

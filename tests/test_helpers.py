@@ -1,4 +1,5 @@
 from datetime import date
+from zoneinfo import ZoneInfo
 
 from movistar_car.helpers import (
     itv_days_left,
@@ -15,15 +16,19 @@ def test_ms_to_datetime():
     assert ms_to_datetime(0).year == 1970
 
 
+MADRID = ZoneInfo("Europe/Madrid")
+
+
 def test_ms_to_date():
-    assert ms_to_date(1742252400000) == date(2025, 3, 17)
+    # 2025-03-17 23:00 UTC is 2025-03-18 00:00 in Madrid: the API's ITV date.
+    assert ms_to_date(1742252400000, MADRID) == date(2025, 3, 18)
 
 
 def test_itv_days_left_negative_when_overdue():
-    data = {"next_itv_date": 1742252400000}
-    assert itv_days_left(data, today=date(2025, 3, 20)) == -3  # overdue
-    assert itv_days_left(data, today=date(2025, 3, 10)) == 7  # still ahead
-    assert itv_days_left({}, today=date(2025, 3, 10)) is None
+    data = {"next_itv_date": 1742252400000}  # 2025-03-18 in Madrid
+    assert itv_days_left(data, date(2025, 3, 20), MADRID) == -2  # overdue
+    assert itv_days_left(data, date(2025, 3, 10), MADRID) == 8  # still ahead
+    assert itv_days_left({}, date(2025, 3, 10), MADRID) is None
 
 
 def test_score_month_uses_current_month_and_ignores_minus_one():

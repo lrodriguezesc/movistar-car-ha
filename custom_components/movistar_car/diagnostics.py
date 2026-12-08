@@ -5,12 +5,11 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_ENTERPRISE_KEY, CONF_TOKEN, DOMAIN
-from .coordinator import MovistarCarCoordinator
+from .const import CONF_ENTERPRISE_KEY, CONF_TOKEN
+from .coordinator import MovistarCarConfigEntry
 
 TO_REDACT = {
     CONF_USERNAME,
@@ -34,9 +33,9 @@ TO_REDACT = {
 
 
 async def async_get_config_entry_diagnostics(
-    hass: HomeAssistant, entry: ConfigEntry
+    hass: HomeAssistant, entry: MovistarCarConfigEntry
 ) -> dict[str, Any]:
-    coordinator: MovistarCarCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     data = coordinator.data.data if coordinator.data else {}
 
     return {

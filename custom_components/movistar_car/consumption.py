@@ -83,6 +83,6 @@ class ConsumptionTracker:
         return {"segments": self.segments, "last": list(self.last) if self.last else None}
 
     @classmethod
-    def from_dict(cls, data: dict | None) -> "ConsumptionTracker":
+    def from_dict(cls, data: dict | None) -> ConsumptionTracker:
         data = data or {}
         return cls(data.get("segments"), data.get("last"))

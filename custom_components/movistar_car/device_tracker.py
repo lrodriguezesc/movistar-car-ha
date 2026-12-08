@@ -1,58 +1,60 @@
 from homeassistant.components.device_tracker import SourceType, TrackerEntity
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .coordinator import MovistarCarCoordinator
+from .coordinator import MovistarCarConfigEntry, MovistarCarCoordinator
+
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: MovistarCarConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    coordinator: MovistarCarCoordinator = hass.data[DOMAIN][config_entry.entry_id]
-    async_add_entities([MovistarCarTracker(coordinator)])
+    async_add_entities([MovistarCarTracker(config_entry.runtime_data)])
 
 
 class MovistarCarTracker(CoordinatorEntity[MovistarCarCoordinator], TrackerEntity):
     _attr_has_entity_name = True
     _attr_name = "Location"
     _attr_icon = "mdi:car"
+    _attr_source_type = SourceType.GPS
 
     def __init__(self, coordinator: MovistarCarCoordinator) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{DOMAIN}_{coordinator.device_id}_tracker"
         self._attr_device_info = coordinator.device_info
+        self._attr_extra_state_attributes = {}
+        self._update_position()
 
-    @property
-    def source_type(self) -> SourceType:
-        return SourceType.GPS
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._update_position()
+        super()._handle_coordinator_update()
 
-    @property
-    def latitude(self) -> float | None:
+    def _update_position(self) -> None:
+        """Use a position only when the GPS says it is valid.
+
+        A bad fix can put the car in a wrong zone, so keep the last valid one.
+        """
         if self.coordinator.data is None:
-            return None
-        return self.coordinator.data.data.get("latitude")
-
-    @property
-    def longitude(self) -> float | None:
-        if self.coordinator.data is None:
-            return None
-        return self.coordinator.data.data.get("longitude")
-
-    @property
-    def extra_state_attributes(self) -> dict:
-        if self.coordinator.data is None:
-            return {}
+            return
         data = self.coordinator.data.data
-        attrs = {}
-        if data.get("heading") is not None:
-            attrs["heading"] = data["heading"]
-        if data.get("speed") is not None:
-            attrs["speed"] = data["speed"]
-        if data.get("valid_position") is not None:
-            attrs["gps_valid"] = data["valid_position"]
-        return attrs
+        valid = bool(data.get("valid_position"))
+        lat, lon = data.get("latitude"), data.get("longitude")
+        if valid and lat is not None and lon is not None:
+            self._attr_latitude = lat
+            self._attr_longitude = lon
+
+        self._attr_extra_state_attributes = {
+            key: value
+            for key, value in (
+                ("heading", data.get("heading")),
+                ("speed", data.get("speed")),
+                ("gps_valid", data.get("valid_position")),
+            )
+            if value is not None
+        }

@@ -16,13 +16,13 @@ from homeassistant.const import (
     UnitOfSpeed,
     UnitOfVolume,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .coordinator import MovistarCarCoordinator, MovistarCarData
+from .coordinator import MovistarCarConfigEntry, MovistarCarCoordinator
 from .helpers import (
     itv_days_left,
     ms_to_date,
@@ -30,6 +30,8 @@ from .helpers import (
     score_history,
     score_month,
 )
+
+PARALLEL_UPDATES = 0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -88,7 +90,6 @@ SENSOR_DESCRIPTIONS: list[MovistarCarSensorDescription] = [
         translation_key="heading",
         icon="mdi:compass",
         native_unit_of_measurement="\u00b0",
-        state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda d: d.get("heading"),
     ),
     MovistarCarSensorDescription(
@@ -127,18 +128,10 @@ SENSOR_DESCRIPTIONS: list[MovistarCarSensorDescription] = [
         translation_key="wifi_data_used",
         icon="mdi:wifi-arrow-up-down",
         device_class=SensorDeviceClass.DATA_SIZE,
-        state_class=SensorStateClass.MEASUREMENT,
+        state_class=SensorStateClass.TOTAL_INCREASING,
         native_unit_of_measurement=UnitOfInformation.MEGABYTES,
         suggested_display_precision=1,
         value_fn=lambda d: d.get("wifi_pack_used_mb"),
-    ),
-    MovistarCarSensorDescription(
-        key="wifi_password",
-        entity_category=EntityCategory.DIAGNOSTIC,
-        translation_key="wifi_password",
-        icon="mdi:wifi-lock",
-        entity_registry_enabled_default=False,
-        value_fn=lambda d: d.get("wifi_password"),
     ),
     MovistarCarSensorDescription(
         key="wifi_data_pack_size",
@@ -228,7 +221,6 @@ SENSOR_DESCRIPTIONS: list[MovistarCarSensorDescription] = [
         entity_category=EntityCategory.DIAGNOSTIC,
         translation_key="latitude",
         icon="mdi:latitude",
-        state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement="°",
         entity_registry_enabled_default=False,
         value_fn=lambda d: d.get("latitude"),
@@ -238,7 +230,6 @@ SENSOR_DESCRIPTIONS: list[MovistarCarSensorDescription] = [
         entity_category=EntityCategory.DIAGNOSTIC,
         translation_key="longitude",
         icon="mdi:longitude",
-        state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement="°",
         entity_registry_enabled_default=False,
         value_fn=lambda d: d.get("longitude"),
@@ -263,7 +254,7 @@ SENSOR_DESCRIPTIONS: list[MovistarCarSensorDescription] = [
         translation_key="driving_score_month",
         state_class=SensorStateClass.MEASUREMENT,
         icon="mdi:steering",
-        value_fn=score_month,
+        value_fn=lambda d: score_month(d, dt_util.now().date()),
         attrs_fn=score_history,
     ),
     MovistarCarSensorDescription(
@@ -271,7 +262,9 @@ SENSOR_DESCRIPTIONS: list[MovistarCarSensorDescription] = [
         translation_key="next_itv",
         device_class=SensorDeviceClass.DATE,
         icon="mdi:car-wrench",
-        value_fn=lambda d: ms_to_date(d.get("next_itv_date")),
+        value_fn=lambda d: ms_to_date(
+            d.get("next_itv_date"), dt_util.get_default_time_zone()
+        ),
     ),
     MovistarCarSensorDescription(
         key="itv_days_left",
@@ -279,7 +272,9 @@ SENSOR_DESCRIPTIONS: list[MovistarCarSensorDescription] = [
         state_class=SensorStateClass.MEASUREMENT,
         native_unit_of_measurement="d",
         icon="mdi:calendar-alert",
-        value_fn=itv_days_left,
+        value_fn=lambda d: itv_days_left(
+            d, dt_util.now().date(), dt_util.get_default_time_zone()
+        ),
     ),
     MovistarCarSensorDescription(
         key="avg_consumption",
@@ -331,10 +326,10 @@ SENSOR_DESCRIPTIONS: list[MovistarCarSensorDescription] = [
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: MovistarCarConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    coordinator: MovistarCarCoordinator = hass.data[DOMAIN][config_entry.entry_id]
+    coordinator = config_entry.runtime_data
     async_add_entities(
         MovistarCarSensor(coordinator, description)
         for description in SENSOR_DESCRIPTIONS

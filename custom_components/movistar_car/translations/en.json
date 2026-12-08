@@ -41,7 +41,8 @@
     },
     "abort": {
       "already_configured": "This vehicle is already configured",
-      "reauth_successful": "Re-authentication successful"
+      "reauth_successful": "Re-authentication successful",
+      "wrong_account": "This account does not have this vehicle. Sign in with the account you used when you added it."
     }
   },
   "options": {
@@ -92,9 +93,6 @@
       },
       "wifi_data_used": {
         "name": "WiFi Data Used"
-      },
-      "wifi_password": {
-        "name": "WiFi Password"
       },
       "wifi_data_pack_size": {
         "name": "WiFi Data Pack Size"
@@ -185,6 +183,32 @@
       "alarm_armed": {
         "name": "Alarm Armed"
       }
+    },
+    "event": {
+      "obd_code": {
+        "name": "OBD code",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new_code": "New code"
+            }
+          }
+        }
+      }
+    }
+  },
+  "issues": {
+    "itv_due": {
+      "title": "ITV due soon for {vehicle}",
+      "description": "The ITV of {vehicle} is due in {days} days. Book an appointment. If you already passed it, update the date in the Movistar Mobility app."
+    },
+    "itv_overdue": {
+      "title": "ITV overdue for {vehicle}",
+      "description": "The ITV date of {vehicle} has passed ({days} days). If you already passed it, update the date in the Movistar Mobility app."
+    },
+    "wifi_pack_expiry": {
+      "title": "WiFi data pack of {vehicle} expires soon",
+      "description": "The WiFi data pack of {vehicle} expires in {days} days. Renew it in the Movistar Mobility app."
     }
   }
 }

@@ -41,7 +41,8 @@
     },
     "abort": {
       "already_configured": "Este vehículo ya está configurado",
-      "reauth_successful": "Autenticación correcta"
+      "reauth_successful": "Autenticación correcta",
+      "wrong_account": "Esta cuenta no tiene este vehículo. Inicia sesión con la cuenta que usaste al añadirlo."
     }
   },
   "options": {
@@ -92,9 +93,6 @@
       },
       "wifi_data_used": {
         "name": "Datos WiFi usados"
-      },
-      "wifi_password": {
-        "name": "Contraseña del WiFi"
       },
       "wifi_data_pack_size": {
         "name": "Tamaño del pack de datos WiFi"
@@ -185,6 +183,32 @@
       "incompatible": {
         "name": "Incompatible"
       }
+    },
+    "event": {
+      "obd_code": {
+        "name": "Código OBD",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new_code": "Código nuevo"
+            }
+          }
+        }
+      }
+    }
+  },
+  "issues": {
+    "itv_due": {
+      "title": "ITV próxima de {vehicle}",
+      "description": "La ITV de {vehicle} vence en {days} días. Pide cita. Si ya la pasaste, actualiza la fecha en la app Movistar Mobility."
+    },
+    "itv_overdue": {
+      "title": "ITV caducada de {vehicle}",
+      "description": "La fecha de la ITV de {vehicle} ya pasó ({days} días). Si ya la pasaste, actualiza la fecha en la app Movistar Mobility."
+    },
+    "wifi_pack_expiry": {
+      "title": "El bono de datos WiFi de {vehicle} caduca pronto",
+      "description": "El bono de datos WiFi de {vehicle} caduca en {days} días. Renuévalo en la app Movistar Mobility."
     }
   }
 }

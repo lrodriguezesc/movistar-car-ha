@@ -1,9 +1,14 @@
 import json
 from pathlib import Path
 
-import pytest
-
-from movistar_car.api import MovistarCarAPI, _bytes_to_mb, _parse_json, _to_number
+from movistar_car.api import (
+    _bytes_to_mb,
+    _parse_json,
+    _to_number,
+    build_data,
+    find_device_index,
+)
+from movistar_car.helpers import fuel_liters, range_km
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "session.json").read_text())
 LOCATION = {
@@ -27,13 +32,11 @@ LOCATION = {
 }
 
 
-@pytest.fixture
-def api(monkeypatch):
-    a = MovistarCarAPI("user", "pass", tank_capacity=50)
-    monkeypatch.setattr(a, "authenticate", lambda: FIXTURE)
-    monkeypatch.setattr(a, "get_location", lambda i: LOCATION)
-    monkeypatch.setattr(a, "get_obd_codes", lambda s: [{"Solved": False}, {"Solved": True}])
-    return a
+CODES = [{"Solved": False}, {"Solved": True}]
+
+
+def data(session=FIXTURE, codes=CODES, service_id=10):
+    return build_data(session, LOCATION, codes, 0, service_id)
 
 
 def test_converters():
@@ -47,8 +50,8 @@ def test_converters():
     assert _bytes_to_mb(None) is None
 
 
-def test_vehicle_and_service_data(api):
-    d = api.get_all_data(0, 10)
+def test_vehicle_and_service_data():
+    d = data()
     assert (d["vehicle_make"], d["vehicle_model"], d["vehicle_year"]) == ("OPEL", "CORSA", 2014)
     assert d["avg_consumption"] == 5.1
     assert d["scoring_daily"] == 89.0
@@ -56,37 +59,40 @@ def test_vehicle_and_service_data(api):
     assert d["alarm_armed"] is False
 
 
-def test_wifi_uses_service_pack_not_device(api):
-    d = api.get_all_data(0, 10)
+def test_wifi_uses_service_pack_not_device():
+    d = data()
     # Device-level values are 14.4 and 0. The real pack is on the service.
     assert d["wifi_pack_size_mb"] == 20480.0
     assert d["wifi_pack_used_mb"] == 2.96
     assert d["wifi_pack_expiry"] == 1794956400000
 
 
-def test_fuel_litres_and_certified_range_use_tank_capacity(api):
-    d = api.get_all_data(0, 10)
-    assert d["fuel_liters"] == 40.0  # 80 % of 50 L
-    assert d["range_estimate"] == round(40.0 / 5.1 * 100)
+def test_fuel_litres_and_certified_range_use_tank_capacity():
+    d = data()
+    liters = fuel_liters(d["fuel"], 50)
+    assert liters == 40.0  # 80 % of 50 L
+    assert range_km(liters, d["avg_consumption"]) == round(40.0 / 5.1 * 100)
 
 
-def test_obd_errors_count_unsolved_only(api):
-    d = api.get_all_data(0, 10)
+def test_obd_errors_count_unsolved_only():
+    d = data()
     assert d["errors"] is True
     assert d["error_count"] == 1
 
 
-def test_service_found_by_device_id_when_service_id_unknown(api):
-    d = api.get_all_data(0, 0)  # service_id 0 does not match, DeviceId does
+def test_service_found_by_device_id_when_service_id_unknown():
+    d = data(service_id=0)  # service_id 0 does not match, DeviceId does
     assert d["vehicle_model"] == "CORSA"
 
 
-def test_missing_service_does_not_crash(monkeypatch):
-    a = MovistarCarAPI("u", "p")
-    monkeypatch.setattr(a, "authenticate", lambda: {"Devices": FIXTURE["Devices"]})
-    monkeypatch.setattr(a, "get_location", lambda i: LOCATION)
-    monkeypatch.setattr(a, "get_obd_codes", lambda s: [])
-    d = a.get_all_data(0, 10)
+def test_device_index_found_by_device_id():
+    device_id = FIXTURE["Devices"][0]["Id"]
+    assert find_device_index(FIXTURE, device_id, fallback=5) == 0
+    assert find_device_index(FIXTURE, -1, fallback=5) == 5  # unknown: stored index
+
+
+def test_missing_service_does_not_crash():
+    d = data(session={"Devices": FIXTURE["Devices"]}, codes=[])
     assert d["vehicle_model"] is None
     assert d["scoring_daily"] is None
     assert d["wifi_pack_size_mb"] is None

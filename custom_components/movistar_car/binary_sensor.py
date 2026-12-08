@@ -6,14 +6,15 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .coordinator import MovistarCarCoordinator, MovistarCarData
+from .coordinator import MovistarCarConfigEntry, MovistarCarCoordinator
+
+PARALLEL_UPDATES = 0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -78,10 +79,10 @@ BINARY_SENSOR_DESCRIPTIONS: list[MovistarCarBinarySensorDescription] = [
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: MovistarCarConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    coordinator: MovistarCarCoordinator = hass.data[DOMAIN][config_entry.entry_id]
+    coordinator = config_entry.runtime_data
     async_add_entities(
         MovistarCarBinarySensor(coordinator, description)
         for description in BINARY_SENSOR_DESCRIPTIONS

@@ -151,6 +151,8 @@ Returns `[]` for this account (geofences). Probably the geofence list.
 5. **The device sleeps.** `Connected = false` and an old `LastReception` are normal when the car is parked.
 6. **Keep logins rare.** Several clients can read the API at the same time (the HA integration and a separate script both work with the same account). We did not test whether a new `PUT /session` invalidates older tokens. Login only when the token is rejected.
 7. **Large payload.** `GET /session` carries the whole enterprise config (about 300 items) and about 120 product properties. It is called on every poll to validate the token and to read device data. Keep the update interval reasonable.
+8. **Dates are local midnight in ms.** `NextVTIDate = 1742252400000` is 2025-03-17 23:00 UTC, which is 2025-03-18 00:00 in Madrid. Read the date in the local time zone. Versions before 1.3.0 read it in UTC and showed one day early.
+9. **Server errors are not auth errors.** Treat 5xx and 429 as an outage. Do not log in again for them (see 6).
 
 ## Features seen but not implemented
 

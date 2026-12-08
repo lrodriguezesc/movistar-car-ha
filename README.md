@@ -24,7 +24,8 @@ GPS position, fuel and range, battery voltage, driving score, ITV date, WiFi dat
 | ⛽ **Fuel and range** | Fuel in % and litres, **measured** consumption and an estimated range in km |
 | 🔋 **Car battery** | 12 V battery voltage from the OBD port |
 | 🏁 **Driving score** | Today's score, this month's score and the full yearly history |
-| 🛠️ **Maintenance** | Next ITV date, days left, OBD error count |
+| 🛠️ **Maintenance** | Next ITV date, days left, OBD error count, an event for each new OBD code |
+| 🔔 **Repairs** | A repair issue when the ITV is due in 30 days or less, or the WiFi pack expires in 7 days or less |
 | 📶 **WiFi hotspot** | Data pack used, size and expiry date |
 | 🚘 **Multi-vehicle** | Pick which car to track if your account has more than one |
 | ⚙️ **Configurable** | Update interval and tank size, at setup or later |
@@ -142,7 +143,6 @@ Enable these in the entity settings if you need them.
 
 | Entity | Description |
 |---|---|
-| WiFi Password | 🔒 Hotspot password. Enable it only if you need it. |
 | WiFi IP Address | IP address of the hotspot |
 | SIM Number | Phone number of the SIM |
 | Device Battery | Battery of the device. Cars with OBD power often return no value. |
@@ -151,12 +151,18 @@ Enable these in the entity settings if you need them.
 | Latitude / Longitude | Position as separate sensors |
 | Last Alarm | Time of the last anti-theft alarm |
 
+### ⚡ Event
+
+| Entity | Event type | Fires when |
+|---|---|---|
+| OBD Code | `new_code` | A new unsolved diagnostic code appears. The `code` attribute has the raw record. Codes that are present when HA starts do not fire. |
+
 ### 🔘 Binary sensors
 
 | Entity | Class | On means |
 |---|---|---|
 | Connected | connectivity | The device is online |
-| Moving | moving | Speed is above 0 |
+| Moving | moving | Speed is above 0 and the last event is less than 10 minutes old |
 | OBD Errors | problem | There is at least one unsolved diagnostic code |
 | WiFi Enabled | connectivity | The hotspot is on |
 | GPS Valid | — | The last GPS fix is valid |
@@ -224,13 +230,13 @@ automation:
 
 ## 🔌 How it works
 
-The integration talks to the **Movistar Mobility / Net4Things** cloud API, the same one the official mobile app uses. It polls on your update interval and makes these calls:
+The integration talks to the **Movistar Mobility / Net4Things** cloud API, the same one the official mobile app uses. It polls on your update interval, and every 60 s while the car moves. It makes these calls:
 
 | Call | Used for |
 |---|---|
 | `GET /session` | Device, service and vehicle data (voltage, km, WiFi, score, ITV, consumption) |
 | `GET /session/location-status/{i}` | GPS position, speed, fuel, heading, parking status |
-| `POST /obd-diagnostic-codes/{service}/query` | OBD diagnostic codes |
+| `POST /obd-diagnostic-codes/{service}/query` | OBD diagnostic codes (once per hour, and when the car stops) |
 
 There is no push channel. The **device itself** reports to the cloud only when the car is on or at certain events. When the car is parked, `Last Reception` can be hours old. This is normal.
 
@@ -254,11 +260,12 @@ See **[docs/API.md](docs/API.md)** for the full response structure, the fields w
 ## 🧪 Development
 
 ```bash
-pip install pytest requests
+pip install pytest aiohttp ruff
 pytest -q
+ruff check .
 ```
 
-The tests do not need Home Assistant. They cover the API parsing (with a redacted fixture), the consumption tracker and the helper functions. GitHub Actions also runs **hassfest** and the **HACS validation** on every push.
+The tests do not need Home Assistant. They cover the API parsing (with a redacted fixture), the consumption tracker and the helper functions. GitHub Actions also runs **hassfest**, the **HACS validation** and **ruff** on every push.
 
 ---
 
@@ -274,6 +281,22 @@ The endpoint paths for these are not public. The app traffic must be captured to
 ---
 
 ## 📝 Changelog
+
+### 1.3.0
+- **Fix:** the next ITV date was one day early. The API sends local midnight, and the date was read in UTC.
+- **Fix:** a token refresh reloaded the whole integration. Now only a change of the options reloads it.
+- **Fix:** a server outage (5xx or 429) no longer asks for re-authentication, and does not start a new login.
+- **Fix:** every API call has a 30 s timeout.
+- **New:** *OBD Code* event entity, fired for each new unsolved code.
+- **New:** repair issues for the ITV (due in 30 days or less, or overdue) and for the WiFi data pack (expires in 7 days or less).
+- **New:** polls every 60 s while the car moves. OBD codes are read once per hour and when the car stops.
+- **Changed:** *Moving* is off when the last event is older than 10 minutes. A sleeping device kept the last speed.
+- **Changed:** the device tracker keeps the last valid GPS position when the fix is not valid.
+- **Changed:** the car is found by its device ID, not by its position in the account. The entry unique ID no longer contains your email (automatic migration).
+- **Changed:** re-authentication checks that the account has the same car.
+- **Removed:** *WiFi Password* sensor. The recorder kept the password in plain text. It is still in the diagnostics (redacted).
+- **Removed:** long-term statistics for heading, latitude and longitude. *WiFi Data Used* is now a total.
+- **Dev:** async `aiohttp` client (no `requests`), `entry.runtime_data`, consumption data deleted with the entry, ruff in CI.
 
 ### 1.2.1
 - **Fix:** import `TrackerEntity` from its public path. Removes the deprecation warning (the old path stops working in HA Core 2027.6).
