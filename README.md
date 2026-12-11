@@ -282,6 +282,9 @@ The endpoint paths for these are not public. The app traffic must be captured to
 
 ## 📝 Changelog
 
+### Unreleased
+- **Fix:** with a shared car in the account, location, fuel, speed, heading, service counter, parking status and OBD codes came from the other car. The location status is now matched by service ID.
+
 ### 1.3.0
 - **Fix:** the next ITV date was one day early. The API sends local midnight, and the date was read in UTC.
 - **Fix:** a token refresh reloaded the whole integration. Now only a change of the options reloads it.
