@@ -90,6 +90,21 @@ def find_service(session_data: dict, device_id, service_id) -> dict:
     return {}
 
 
+def find_status(location_data: dict, service_id) -> dict:
+    """The location status of this service. Never another car's.
+
+    ``Status`` is a list and its order does not follow ``Devices`` for shared
+    cars, so match by ``ServiceId``. Empty if this service is not in the list.
+    """
+    status_list = location_data.get("Status") or []
+    if not service_id:
+        return status_list[0] if len(status_list) == 1 else {}
+    for status in status_list:
+        if status.get("ServiceId") == service_id:
+            return status
+    return {}
+
+
 def build_data(
     session_data: dict,
     location_data: dict,
@@ -102,13 +117,11 @@ def build_data(
     devices = session_data.get("Devices") or []
     device = devices[vehicle_index] if vehicle_index < len(devices) else {}
 
-    status_list = location_data.get("Status") or []
-    status = status_list[0] if status_list else {}
-    latest_event = status.get("LatestEvent") or {}
-
     wifi = device.get("WiFiStatus") or {}
 
     service = find_service(session_data, device.get("Id"), service_id)
+    status = find_status(location_data, service.get("Id") or service_id)
+    latest_event = status.get("LatestEvent") or {}
     vehicles = session_data.get("Vehicles") or []
     vehicle = next(
         (v for v in vehicles if v.get("Id") == service.get("VehicleId")), {}
@@ -300,16 +313,28 @@ class MovistarCarAPI:
         """Fetch everything for one car. Pass ``obd_codes`` to skip that request."""
         session_data = await self.authenticate()
         index = find_device_index(session_data, device_id, vehicle_index)
+        service = find_service(session_data, device_id, service_id)
+        wanted = service.get("Id") or service_id
         location = await self.get_location(index)
+        if wanted and not find_status(location, wanted):
+            # The position in Devices is not the location index for every car
+            # (shared cars): try the other positions until the service matches.
+            count = max(
+                len(session_data.get("Devices") or []),
+                len(session_data.get("Services") or []),
+            )
+            for other in range(count):
+                if other == index:
+                    continue
+                candidate = await self.get_location(other)
+                if find_status(candidate, wanted):
+                    location = candidate
+                    break
+            else:
+                _LOGGER.warning("No location status for service %s", wanted)
 
         if obd_codes is None:
-            service = find_service(session_data, device_id, service_id)
-            status_list = location.get("Status") or []
-            real_service_id = (
-                (status_list[0].get("ServiceId") if status_list else None)
-                or service.get("Id")
-                or service_id
-            )
+            real_service_id = wanted
             obd_codes = (
                 await self.get_obd_codes(real_service_id) if real_service_id else []
             )

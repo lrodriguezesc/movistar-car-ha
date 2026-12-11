@@ -110,7 +110,7 @@ How the lists connect: `Services[].DeviceId → Devices[].Id` and `Services[].Ve
 
 ### `GET /session/location-status/{vehicle_index}`
 
-`{vehicle_index}` is the **position in the `Devices` list** (0 for the first), not an id.
+`{vehicle_index}` is a position (0 for the first), not an id. With one car it is the position in the `Devices` list. With a shared car in the account, that position can return the status of **another car** (seen 2026-12 with an own car and a shared one). Always match `Status[].ServiceId` with the service of the car. The integration tries the other positions when it does not match.
 
 ```json
 {
